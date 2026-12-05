@@ -5,26 +5,115 @@ const MAX_FILE_BYTES = 25 * 1024 * 1024;
 const MAX_EDGE = 2048;
 const ALLOWED_TYPES = ['image/jpeg', 'image/png', 'image/webp'];
 const MODEL = 'isnet_fp16';
+const EXT = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
 
-const dropzone = document.getElementById('dropzone');
-const fileInput = document.getElementById('fileInput');
-const dzIdle = document.getElementById('dzIdle');
-const dzWorking = document.getElementById('dzWorking');
-const dzResult = document.getElementById('dzResult');
-const statusText = document.getElementById('statusText');
-const elapsedText = document.getElementById('elapsedText');
-const barFill = document.getElementById('barFill');
-const firstRunHint = document.getElementById('firstRunHint');
-const resultImg = document.getElementById('resultImg');
-const actions = document.getElementById('actions');
-const downloadBtn = document.getElementById('downloadBtn');
-const resetBtn = document.getElementById('resetBtn');
-const errorText = document.getElementById('errorText');
+const $ = (id) => document.getElementById(id);
+
+/* ---------- shared helpers ---------- */
+
+function validate(file) {
+  if (!file) return 'No file was received.';
+  if (/heic|heif/i.test(file.type + file.name)) {
+    return 'HEIC photos are not supported yet. Export the photo as JPG from your phone or photo app first.';
+  }
+  if (!ALLOWED_TYPES.includes(file.type)) return 'Please use a JPG, PNG or WebP photo.';
+  if (file.size === 0) return 'That file is empty.';
+  if (file.size > MAX_FILE_BYTES) return 'That photo is larger than 25 MB. Try a smaller version.';
+  return null;
+}
+
+function fmtBytes(n) {
+  if (n < 1024) return n + ' B';
+  if (n < 1048576) return Math.round(n / 1024) + ' KB';
+  return (n / 1048576).toFixed(1) + ' MB';
+}
+
+function baseName(name) {
+  return name.replace(/\.[^.]+$/, '') || 'photo';
+}
+
+function saveBlob(blob, name) {
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = name;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 10000);
+}
+
+function setRatio(cmp, img) {
+  if (img.naturalWidth && img.naturalHeight) {
+    cmp.style.setProperty('--r', String(img.naturalWidth / img.naturalHeight));
+  }
+}
+
+function wireCompare(cmp) {
+  const range = cmp.querySelector('.cmp-range');
+  const sync = () => cmp.style.setProperty('--pos', range.value + '%');
+  range.addEventListener('input', sync);
+  sync();
+}
+
+/* ---------- tabs ---------- */
+
+const tabs = Array.from(document.querySelectorAll('[role="tab"]'));
+
+function selectTab(tab) {
+  tabs.forEach((t) => {
+    const on = t === tab;
+    t.setAttribute('aria-selected', String(on));
+    t.tabIndex = on ? 0 : -1;
+    $(t.getAttribute('aria-controls')).hidden = !on;
+  });
+}
+
+tabs.forEach((tab, i) => {
+  tab.addEventListener('click', () => selectTab(tab));
+  tab.addEventListener('keydown', (e) => {
+    let next = null;
+    if (e.key === 'ArrowRight') next = tabs[(i + 1) % tabs.length];
+    if (e.key === 'ArrowLeft') next = tabs[(i - 1 + tabs.length) % tabs.length];
+    if (next) {
+      e.preventDefault();
+      selectTab(next);
+      next.focus();
+    }
+  });
+});
+
+/* ---------- remove background ---------- */
+
+const dropzone = $('dropzone');
+const fileInput = $('fileInput');
+const dzIdle = $('dzIdle');
+const dzWorking = $('dzWorking');
+const dzResult = $('dzResult');
+const statusText = $('statusText');
+const elapsedText = $('elapsedText');
+const barFill = $('barFill');
+const firstRunHint = $('firstRunHint');
+const resultImg = $('resultImg');
+const beforeImg = $('beforeImg');
+const resultCmp = $('resultCmp');
+const resultStage = $('resultStage');
+const resultRange = $('resultRange');
+const actions = $('actions');
+const bgRow = $('bgRow');
+const customSw = $('customSw');
+const customColor = $('customColor');
+const downloadBtn = $('downloadBtn');
+const resetBtn = $('resetBtn');
+const errorText = $('errorText');
 
 let state = 'idle';
 let busy = false;
 let currentUrl = null;
+let beforeUrl = null;
+let currentBlob = null;
 let currentFilename = 'cutout.png';
+let bgColor = null;
 let modelReady = false;
 let dragDepth = 0;
 let timerId = null;
@@ -37,6 +126,7 @@ function showState(next) {
   dzWorking.classList.toggle('hidden', next !== 'working');
   dzResult.classList.toggle('hidden', next !== 'result');
   actions.classList.toggle('hidden', next !== 'result');
+  bgRow.classList.toggle('hidden', next !== 'result');
   hideError();
 }
 
@@ -69,8 +159,7 @@ function startTimer() {
   const started = Date.now();
   elapsedText.textContent = 'Elapsed: 0s';
   timerId = setInterval(() => {
-    const secs = Math.round((Date.now() - started) / 1000);
-    elapsedText.textContent = 'Elapsed: ' + secs + 's';
+    elapsedText.textContent = 'Elapsed: ' + Math.round((Date.now() - started) / 1000) + 's';
   }, 1000);
 }
 
@@ -112,18 +201,9 @@ async function warmUp() {
   }
 }
 
-function validate(file) {
-  if (!file) return 'No file was received.';
-  if (!ALLOWED_TYPES.includes(file.type)) return 'Please use a JPG, PNG, or WebP photo.';
-  if (file.size === 0) return 'That file is empty.';
-  if (file.size > MAX_FILE_BYTES) return 'That photo is larger than 25 MB. Try a smaller version.';
-  return null;
-}
-
 async function prepareImage(file) {
   const bitmap = await createImageBitmap(file, { imageOrientation: 'from-image' });
-  const longEdge = Math.max(bitmap.width, bitmap.height);
-  const scale = Math.min(1, MAX_EDGE / longEdge);
+  const scale = Math.min(1, MAX_EDGE / Math.max(bitmap.width, bitmap.height));
   const w = Math.round(bitmap.width * scale);
   const h = Math.round(bitmap.height * scale);
   const canvas = document.createElement('canvas');
@@ -176,12 +256,40 @@ function describeError(err, stage) {
   return 'Something went wrong removing the background. Please try again.';
 }
 
+function setBg(color, fromCustom) {
+  bgColor = color || null;
+  resultStage.classList.toggle('is-transparent', !bgColor);
+  resultStage.style.backgroundColor = bgColor || '';
+  bgRow.querySelectorAll('button.sw').forEach((b) => {
+    const val = b.dataset.color || '';
+    b.classList.toggle('active', !fromCustom && (bgColor ? val.toLowerCase() === bgColor.toLowerCase() : val === ''));
+  });
+  customSw.classList.toggle('active', Boolean(fromCustom));
+}
+
+async function buildDownloadBlob() {
+  if (!bgColor) return currentBlob;
+  const bmp = await createImageBitmap(currentBlob);
+  const canvas = document.createElement('canvas');
+  canvas.width = bmp.width;
+  canvas.height = bmp.height;
+  const ctx = canvas.getContext('2d');
+  ctx.fillStyle = bgColor;
+  ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.drawImage(bmp, 0, 0);
+  bmp.close();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, 'image/png'));
+  canvas.width = 0;
+  canvas.height = 0;
+  if (!blob) throw new Error('Could not build the image');
+  return blob;
+}
+
 async function processFile(file, extraNote) {
   if (busy) {
     showError('Still working on your current photo. Please wait for it to finish.');
     return;
   }
-
   const problem = validate(file);
   if (problem) {
     showError(problem);
@@ -189,14 +297,14 @@ async function processFile(file, extraNote) {
   }
 
   busy = true;
-  currentFilename = 'cutout-' + file.name.replace(/\.[^.]+$/, '') + '.png';
+  currentFilename = 'cutout-' + baseName(file.name) + '.png';
   const notes = [];
   if (extraNote) notes.push(extraNote);
   let stage = 'prepare';
   let computing = false;
 
   showState('working');
-  setIndeterminate('Preparing your photo…');
+  setIndeterminate('Preparing your photo...');
   elapsedText.textContent = '';
   setFirstRunHint(!modelReady);
 
@@ -209,7 +317,7 @@ async function processFile(file, extraNote) {
     }
 
     stage = 'remove';
-    setProgress(0, 'Loading the model…');
+    setProgress(0, 'Loading the model...');
     const config = await getConfig();
 
     const blob = await removeBackground(prepared.input, {
@@ -218,12 +326,12 @@ async function processFile(file, extraNote) {
         if (key && key.toLowerCase().includes('fetch')) {
           if (total > 0) {
             const pct = (current / total) * 100;
-            setProgress(pct, 'Downloading the model… ' + Math.round(pct) + '%');
+            setProgress(pct, 'Downloading the model... ' + Math.round(pct) + '%');
           }
         } else if (!computing) {
           computing = true;
           setFirstRunHint(false);
-          setIndeterminate('Removing the background…');
+          setIndeterminate('Removing the background...');
           startTimer();
         }
       },
@@ -240,7 +348,6 @@ async function processFile(file, extraNote) {
         sentPx: prepared.width + 'x' + prepared.height,
         device: config.device,
         model: config.model,
-        isolated: self.crossOriginIsolated,
       })
     );
 
@@ -254,12 +361,19 @@ async function processFile(file, extraNote) {
       console.error(checkErr);
     }
     if (ratio < 0.01) {
-      notes.push('No clear subject was found, so the result is mostly empty. Cutout works best on photos with a distinct subject.');
+      notes.push('No clear subject was found, so the result is mostly empty. Cutout works best when the subject stands out from the background.');
     }
 
     if (currentUrl) URL.revokeObjectURL(currentUrl);
+    if (beforeUrl) URL.revokeObjectURL(beforeUrl);
+    currentBlob = blob;
     currentUrl = URL.createObjectURL(blob);
+    beforeUrl = URL.createObjectURL(file);
     resultImg.src = currentUrl;
+    beforeImg.src = beforeUrl;
+    setBg(null);
+    resultRange.value = '50';
+    resultRange.dispatchEvent(new Event('input'));
     showState('result');
     if (notes.length) showError(notes.join(' '));
     downloadBtn.focus({ preventScroll: true });
@@ -283,9 +397,10 @@ function handleFiles(fileList) {
   return true;
 }
 
-['pointerenter', 'focusin', 'click'].forEach((evt) => {
-  dropzone.addEventListener(evt, warmUp);
-});
+resultImg.addEventListener('load', () => setRatio(resultCmp, resultImg));
+wireCompare(resultCmp);
+
+['pointerenter', 'focusin', 'click'].forEach((evt) => dropzone.addEventListener(evt, warmUp));
 
 dzIdle.addEventListener('click', () => {
   if (state === 'idle') fileInput.click();
@@ -331,24 +446,260 @@ dropzone.addEventListener('drop', (e) => {
   }
 });
 
-['dragover', 'drop'].forEach((evt) => {
-  window.addEventListener(evt, (e) => e.preventDefault());
+['dragover', 'drop'].forEach((evt) => window.addEventListener(evt, (e) => e.preventDefault()));
+
+bgRow.addEventListener('click', (e) => {
+  const btn = e.target.closest('button.sw');
+  if (btn) setBg(btn.dataset.color || null, false);
 });
 
-downloadBtn.addEventListener('click', () => {
-  if (!currentUrl) return;
-  const a = document.createElement('a');
-  a.href = currentUrl;
-  a.download = currentFilename;
-  document.body.appendChild(a);
-  a.click();
-  document.body.removeChild(a);
+customColor.addEventListener('input', () => setBg(customColor.value, true));
+
+downloadBtn.addEventListener('click', async () => {
+  if (!currentBlob) return;
+  try {
+    const blob = await buildDownloadBlob();
+    const name = bgColor ? currentFilename.replace(/\.png$/, '-bg.png') : currentFilename;
+    saveBlob(blob, name);
+  } catch (err) {
+    console.error(err);
+    showError('The image could not be saved. Please try again.');
+  }
 });
 
 resetBtn.addEventListener('click', () => {
   if (currentUrl) URL.revokeObjectURL(currentUrl);
+  if (beforeUrl) URL.revokeObjectURL(beforeUrl);
   currentUrl = null;
+  beforeUrl = null;
+  currentBlob = null;
   resultImg.removeAttribute('src');
+  beforeImg.removeAttribute('src');
+  setBg(null);
   showState('idle');
   dzIdle.focus({ preventScroll: true });
+});
+
+/* ---------- convert and compress ---------- */
+
+async function encode(file, { type, quality, maxEdge }) {
+  const bmp = await createImageBitmap(file, { imageOrientation: 'from-image' });
+  const scale = maxEdge ? Math.min(1, maxEdge / Math.max(bmp.width, bmp.height)) : 1;
+  const w = Math.max(1, Math.round(bmp.width * scale));
+  const h = Math.max(1, Math.round(bmp.height * scale));
+  const canvas = document.createElement('canvas');
+  canvas.width = w;
+  canvas.height = h;
+  const ctx = canvas.getContext('2d');
+  if (type === 'image/jpeg') {
+    ctx.fillStyle = '#ffffff';
+    ctx.fillRect(0, 0, w, h);
+  }
+  ctx.imageSmoothingQuality = 'high';
+  ctx.drawImage(bmp, 0, 0, w, h);
+  bmp.close();
+  const blob = await new Promise((resolve) => canvas.toBlob(resolve, type, quality));
+  canvas.width = 0;
+  canvas.height = 0;
+  if (!blob || blob.type !== type) throw new Error('unsupported');
+  return { blob, w, h };
+}
+
+function initTool(panel, mode) {
+  const q = (sel) => panel.querySelector(sel);
+  const drop = q('.drop');
+  const input = q('input[type="file"]');
+  const opts = q('.opts');
+  const out = q('.out');
+  const fmt = q('.opt-format');
+  const quality = q('.opt-quality');
+  const qOut = q('.q-val');
+  const edge = q('.opt-edge');
+  const prev = q('.prev');
+  const info = q('.info');
+  const dl = q('.dl');
+  const again = q('.again');
+  const err = q('.error');
+
+  let file = null;
+  let result = null;
+  let type = 'image/jpeg';
+  let prevUrl = null;
+  let token = 0;
+  let timer = null;
+
+  const fail = (m) => {
+    err.textContent = m;
+    err.classList.remove('hidden');
+  };
+  const clearFail = () => err.classList.add('hidden');
+
+  function syncQuality() {
+    const lossy = type !== 'image/png';
+    quality.disabled = !lossy;
+    qOut.textContent = lossy ? quality.value : 'n/a';
+    quality.closest('.q-wrap').classList.toggle('dim', !lossy);
+  }
+
+  async function run() {
+    if (!file) return;
+    const mine = ++token;
+    clearFail();
+    type = mode === 'convert' ? fmt.value : file.type;
+    syncQuality();
+    try {
+      const res = await encode(file, {
+        type,
+        quality: Number(quality.value) / 100,
+        maxEdge: edge ? Number(edge.value) || 0 : 0,
+      });
+      if (mine !== token) return;
+      result = res;
+      if (prevUrl) URL.revokeObjectURL(prevUrl);
+      prevUrl = URL.createObjectURL(res.blob);
+      prev.src = prevUrl;
+      prev.parentElement.classList.toggle('is-transparent', type !== 'image/jpeg');
+
+      const label = EXT[type].toUpperCase();
+      if (mode === 'compress') {
+        const bigger = res.blob.size >= file.size;
+        dl.disabled = bigger;
+        if (bigger) {
+          info.textContent = 'This photo is already about as small as it gets. Lower the quality or pick a smaller size to shrink it.';
+        } else {
+          const pct = Math.round((1 - res.blob.size / file.size) * 100);
+          info.textContent = fmtBytes(file.size) + ' to ' + fmtBytes(res.blob.size) + ' (' + pct + '% smaller), ' + res.w + ' x ' + res.h + ' px';
+        }
+      } else {
+        dl.disabled = false;
+        info.textContent = fmtBytes(file.size) + ' to ' + fmtBytes(res.blob.size) + ' as ' + label + ', ' + res.w + ' x ' + res.h + ' px';
+      }
+    } catch (e) {
+      if (mine !== token) return;
+      console.error(e);
+      result = null;
+      dl.disabled = true;
+      if (e && e.message === 'unsupported') fail('Your browser cannot save that format. Pick a different one.');
+      else if (e && e.name === 'RangeError') fail('This photo is too large for your device to open. Try a smaller one.');
+      else fail('This file could not be read as an image. It may be damaged.');
+    }
+  }
+
+  function schedule() {
+    clearTimeout(timer);
+    timer = setTimeout(run, 150);
+  }
+
+  function load(f) {
+    const problem = validate(f);
+    if (problem) {
+      fail(problem);
+      return;
+    }
+    file = f;
+    drop.classList.add('hidden');
+    opts.classList.remove('hidden');
+    out.classList.remove('hidden');
+    run();
+  }
+
+  function reset() {
+    token++;
+    clearTimeout(timer);
+    file = null;
+    result = null;
+    if (prevUrl) URL.revokeObjectURL(prevUrl);
+    prevUrl = null;
+    prev.removeAttribute('src');
+    opts.classList.add('hidden');
+    out.classList.add('hidden');
+    drop.classList.remove('hidden');
+    clearFail();
+    drop.focus({ preventScroll: true });
+  }
+
+  drop.addEventListener('click', () => input.click());
+  drop.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' || e.key === ' ') {
+      e.preventDefault();
+      input.click();
+    }
+  });
+  input.addEventListener('change', (e) => {
+    const f = e.target.files && e.target.files[0];
+    if (f) load(f);
+    input.value = '';
+  });
+  drop.addEventListener('dragover', (e) => {
+    e.preventDefault();
+    drop.classList.add('dragging');
+  });
+  drop.addEventListener('dragleave', (e) => {
+    if (!drop.contains(e.relatedTarget)) drop.classList.remove('dragging');
+  });
+  drop.addEventListener('drop', (e) => {
+    e.preventDefault();
+    drop.classList.remove('dragging');
+    const f = e.dataTransfer && e.dataTransfer.files && e.dataTransfer.files[0];
+    if (f) load(f);
+    else fail('Please drop an image file from your device, not a web link.');
+  });
+
+  [fmt, quality, edge].forEach((el) => {
+    if (el) {
+      el.addEventListener('input', schedule);
+      el.addEventListener('change', schedule);
+    }
+  });
+  quality.addEventListener('input', () => {
+    qOut.textContent = quality.value;
+  });
+
+  dl.addEventListener('click', () => {
+    if (!result || !file) return;
+    const suffix = mode === 'compress' ? '-compressed' : '';
+    saveBlob(result.blob, baseName(file.name) + suffix + '.' + EXT[type]);
+  });
+  again.addEventListener('click', reset);
+}
+
+initTool($('panel-convert'), 'convert');
+initTool($('panel-compress'), 'compress');
+
+/* ---------- sample slider ---------- */
+
+const sampleCmp = $('sampleCmp');
+wireCompare(sampleCmp);
+
+Promise.all(
+  [
+    ['sampleBefore', 'sample-before.jpg'],
+    ['sampleAfter', 'sample-after.png'],
+  ].map(
+    ([id, src]) =>
+      new Promise((resolve, reject) => {
+        const img = $(id);
+        img.onload = () => resolve(img);
+        img.onerror = reject;
+        img.src = src;
+      })
+  )
+)
+  .then(([before]) => {
+    setRatio(sampleCmp, before);
+    $('sample').hidden = false;
+  })
+  .catch(() => {});
+
+/* ---------- policy dialogs ---------- */
+
+document.querySelectorAll('[data-dialog]').forEach((btn) => {
+  btn.addEventListener('click', () => $(btn.dataset.dialog).showModal());
+});
+
+document.querySelectorAll('dialog').forEach((dlg) => {
+  dlg.addEventListener('click', (e) => {
+    if (e.target === dlg) dlg.close();
+  });
+  dlg.querySelector('.dlg-close').addEventListener('click', () => dlg.close());
 });

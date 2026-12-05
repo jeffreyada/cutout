@@ -3,56 +3,80 @@
 <head>
 <meta charset="UTF-8">
 <meta name="viewport" content="width=device-width, initial-scale=1.0">
-<title>Cutout &mdash; remove backgrounds, free and forever</title>
-<meta name="description" content="Free background removal that runs entirely in your browser. No account, no watermark, no paywall.">
+<title>Cutout: free background remover, converter and compressor</title>
+<meta name="description" content="Remove photo backgrounds, change image formats and shrink file sizes. It all runs in your browser, so your photos stay on your device.">
 <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='6' fill='%233d7dff'/%3E%3C/svg%3E">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,400;9..144,500;9..144,600&family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet">
 </head>
 <body>
-
 <div class="wrap">
 
-  <header>
-    <span class="mark">Cutout</span>
-  </header>
+  <header><span class="mark">Cutout</span></header>
 
   <section class="hero">
     <h1>Cut the subject.<br>Keep the rest free.</h1>
-    <p class="sub">Background removal with no account, no watermark, and no paywall. It runs entirely in your browser, so the photo never leaves your device.</p>
+    <p class="sub">Take the background out of a photo, switch its format, or shrink the file. No account, no watermark, no paywall, and your photos never leave your device.</p>
   </section>
 
-  <section class="tool">
-    <noscript><p class="error">Cutout needs JavaScript to run. Please enable it and reload the page.</p></noscript>
+  <section class="sample" id="sample" hidden>
+    <div class="cmp" id="sampleCmp">
+      <div class="cmp-stage is-transparent"><img id="sampleAfter" alt="A fox with its background removed by Cutout"></div>
+      <img class="cmp-before" id="sampleBefore" alt="The original photo of the fox">
+      <span class="cmp-line" aria-hidden="true"></span>
+      <input class="cmp-range" type="range" min="0" max="100" value="50" aria-label="Drag to compare the original photo with the cutout">
+    </div>
+    <p class="caption">Drag to compare. This fox went through the same model you'll use below. Photo by Ray Hennessy on Unsplash.</p>
+  </section>
 
+  <noscript><p class="error">Cutout needs JavaScript to run. Turn it on and reload the page.</p></noscript>
+
+  <div class="tabs" role="tablist" aria-label="Tools">
+    <button class="tab" role="tab" id="tab-remove" aria-controls="panel-remove" aria-selected="true">Remove background</button>
+    <button class="tab" role="tab" id="tab-convert" aria-controls="panel-convert" aria-selected="false" tabindex="-1">Convert</button>
+    <button class="tab" role="tab" id="tab-compress" aria-controls="panel-compress" aria-selected="false" tabindex="-1">Compress</button>
+  </div>
+
+  <section class="panel" id="panel-remove" role="tabpanel" aria-labelledby="tab-remove">
     <div id="dropzone" class="dropzone">
 
       <div class="dz-content dz-idle" id="dzIdle" tabindex="0" role="button" aria-label="Upload a photo to remove its background">
-        <svg class="dz-icon" aria-hidden="true" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4">
-          <path d="M12 16V4M12 4L7 9M12 4l5 5"/>
-          <path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/>
-        </svg>
+        <svg class="dz-icon" aria-hidden="true" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M12 16V4M12 4L7 9M12 4l5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
         <p>Drop a photo here, or <span class="link">choose a file</span></p>
-        <p class="hint">JPG, PNG, or WebP, up to 25 MB. Works best on photos with a clear subject.</p>
+        <p class="hint">JPG, PNG or WebP, up to 25 MB. Works best when the subject is easy to pick out.</p>
       </div>
 
       <div class="dz-content hidden" id="dzWorking">
-        <p id="statusText" aria-live="polite">Loading the model…</p>
+        <p id="statusText" aria-live="polite">Loading the model...</p>
         <div class="bar"><div class="bar-fill" id="barFill"></div></div>
         <p class="hint" id="elapsedText"></p>
-        <p class="hint" id="firstRunHint">First run downloads the model (about 80 MB). Each photo can then take up to a minute on slower devices.</p>
+        <p class="hint" id="firstRunHint">The first photo downloads the model (about 80 MB). After that, each photo can still take up to a minute on slower devices.</p>
       </div>
 
       <div class="result hidden" id="dzResult">
-        <div class="checker"><img id="resultImg" alt="Photo with background removed"></div>
+        <div class="cmp" id="resultCmp">
+          <div class="cmp-stage is-transparent" id="resultStage"><img id="resultImg" alt="Your photo with the background removed"></div>
+          <img class="cmp-before" id="beforeImg" alt="Your original photo">
+          <span class="cmp-line" aria-hidden="true"></span>
+          <input class="cmp-range" id="resultRange" type="range" min="0" max="100" value="50" aria-label="Drag to compare your original photo with the cutout">
+        </div>
       </div>
-
     </div>
 
     <input type="file" id="fileInput" accept="image/png,image/jpeg,image/webp" hidden>
-
     <p class="error hidden" id="errorText" role="alert"></p>
+
+    <div class="bg-row hidden" id="bgRow">
+      <span class="bg-label">Background</span>
+      <button class="sw sw-none active" data-color="" aria-label="Transparent" title="Transparent"></button>
+      <button class="sw" data-color="#ffffff" style="background:#ffffff" aria-label="White" title="White"></button>
+      <button class="sw" data-color="#000000" style="background:#000000" aria-label="Black" title="Black"></button>
+      <button class="sw" data-color="#e8e1d3" style="background:#e8e1d3" aria-label="Cream" title="Cream"></button>
+      <button class="sw" data-color="#3d7dff" style="background:#3d7dff" aria-label="Blue" title="Blue"></button>
+      <button class="sw" data-color="#e5483b" style="background:#e5483b" aria-label="Red" title="Red"></button>
+      <label class="sw sw-custom" id="customSw" title="Pick any color"><input type="color" id="customColor" value="#3d7dff" aria-label="Pick any background color"></label>
+    </div>
 
     <div class="actions hidden" id="actions">
       <button class="btn btn-primary" id="downloadBtn">Download PNG</button>
@@ -60,26 +84,116 @@
     </div>
   </section>
 
-  <section class="how">
-    <div class="step">
-      <span class="n">1</span>
-      <p>Drop in a photo</p>
+  <section class="panel" id="panel-convert" role="tabpanel" aria-labelledby="tab-convert" hidden>
+    <div class="drop" tabindex="0" role="button" aria-label="Choose a photo to convert">
+      <svg class="dz-icon" aria-hidden="true" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M12 16V4M12 4L7 9M12 4l5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+      <p>Drop a photo here, or <span class="link">choose a file</span></p>
+      <p class="hint">Turn a JPG, PNG or WebP into any of the three.</p>
     </div>
-    <div class="step">
-      <span class="n">2</span>
-      <p>A model runs locally in your browser to lift out the subject</p>
+    <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
+    <div class="opts hidden">
+      <label>Convert to
+        <select class="opt-format">
+          <option value="image/jpeg">JPG</option>
+          <option value="image/png">PNG</option>
+          <option value="image/webp">WebP</option>
+        </select>
+      </label>
+      <label class="q-wrap">Quality <input class="opt-quality" type="range" min="40" max="100" value="90"><output class="q-val">90</output></label>
     </div>
-    <div class="step">
-      <span class="n">3</span>
-      <p>Download the cutout as a transparent PNG</p>
+    <p class="error hidden" role="alert"></p>
+    <div class="out hidden">
+      <div class="prev-wrap is-transparent"><img class="prev" alt="Preview of the converted photo"></div>
+      <p class="info" aria-live="polite"></p>
+      <div class="actions"><button class="btn btn-primary dl">Download</button><button class="btn btn-ghost again">Try another photo</button></div>
     </div>
   </section>
 
+  <section class="panel" id="panel-compress" role="tabpanel" aria-labelledby="tab-compress" hidden>
+    <div class="drop" tabindex="0" role="button" aria-label="Choose a photo to compress">
+      <svg class="dz-icon" aria-hidden="true" width="36" height="36" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.4"><path d="M12 16V4M12 4L7 9M12 4l5 5"/><path d="M4 16v2a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-2"/></svg>
+      <p>Drop a photo here, or <span class="link">choose a file</span></p>
+      <p class="hint">Make a photo smaller to send or upload. The format stays the same.</p>
+    </div>
+    <input type="file" accept="image/png,image/jpeg,image/webp" hidden>
+    <div class="opts hidden">
+      <label class="q-wrap">Quality <input class="opt-quality" type="range" min="30" max="100" value="75"><output class="q-val">75</output></label>
+      <label>Longest side
+        <select class="opt-edge">
+          <option value="0">Keep original</option>
+          <option value="2560">2560 px</option>
+          <option value="1920">1920 px</option>
+          <option value="1280">1280 px</option>
+          <option value="800">800 px</option>
+        </select>
+      </label>
+    </div>
+    <p class="error hidden" role="alert"></p>
+    <div class="out hidden">
+      <div class="prev-wrap is-transparent"><img class="prev" alt="Preview of the compressed photo"></div>
+      <p class="info" aria-live="polite"></p>
+      <div class="actions"><button class="btn btn-primary dl">Download</button><button class="btn btn-ghost again">Try another photo</button></div>
+    </div>
+  </section>
+
+  <section class="how">
+    <div class="step"><span class="n">1</span><p>Pick a tool and drop in a photo</p></div>
+    <div class="step"><span class="n">2</span><p>Your browser does the work, nothing is uploaded</p></div>
+    <div class="step"><span class="n">3</span><p>Download the result and keep your original</p></div>
+  </section>
+
   <footer>
-    <p>Nothing you upload ever reaches a server &mdash; the whole process happens in this tab. Built on the open-source <a href="https://github.com/imgly/background-removal-js" target="_blank" rel="noopener">imgly background-removal</a> model. <a href="https://github.com/jeffreyada/cutout" target="_blank" rel="noopener">Source code</a>.</p>
+    <p class="support">Cutout is free and stays that way. If it saved you some time, you can <a href="https://ko-fi.com/jeffreyada" target="_blank" rel="noopener">buy me a coffee on Ko-fi</a>.</p>
+    <p class="legal">
+      <button class="linkbtn" data-dialog="privacyDlg">Privacy Policy</button>
+      <button class="linkbtn" data-dialog="termsDlg">Terms of Service</button>
+      <a href="https://github.com/jeffreyada/cutout" target="_blank" rel="noopener">Source code</a>
+      <a href="https://github.com/imgly/background-removal-js" target="_blank" rel="noopener">imgly model</a>
+    </p>
   </footer>
 
 </div>
+
+<dialog id="privacyDlg" aria-labelledby="privacyTitle">
+  <div class="dlg-body">
+    <h2 id="privacyTitle">Privacy Policy</h2>
+    <p class="dlg-date">Last updated December 5, 2026</p>
+    <h3>Your photos</h3>
+    <p>Everything Cutout does to a photo happens inside your browser, on your own device. Photos are never uploaded, saved or seen by me. Close the tab and they are gone.</p>
+    <h3>What I collect</h3>
+    <p>Nothing. There are no accounts, no analytics, no ads, and Cutout sets no cookies.</p>
+    <h3>Other services involved</h3>
+    <p>Like any website, Cutout relies on a few outside services, and they can see your IP address and basic request details when your browser contacts them. None of them receive your photos.</p>
+    <p>GitHub Pages hosts the site. Google Fonts supplies the typefaces. The first time you remove a background, your browser downloads the model files (about 80 MB) from a public file host and may keep them in its cache. If you click the Ko-fi link, Ko-fi's own privacy policy applies from that point.</p>
+    <h3>Changes and contact</h3>
+    <p>If this policy changes, the date above changes with it. Questions go to shridink224@gmail.com.</p>
+    <button class="btn btn-ghost dlg-close">Close</button>
+  </div>
+</dialog>
+
+<dialog id="termsDlg" aria-labelledby="termsTitle">
+  <div class="dlg-body">
+    <h2 id="termsTitle">Terms of Service</h2>
+    <p class="dlg-date">Last updated December 5, 2026</p>
+    <h3>Using Cutout</h3>
+    <p>Cutout is free for personal and commercial use. By using it you agree to these terms.</p>
+    <h3>Your photos</h3>
+    <p>You keep every right to your photos. Only use photos you have permission to edit. I never receive them, so I can't claim anything in them.</p>
+    <h3>Fair use</h3>
+    <p>Don't use Cutout to break the law, and don't try to overload or disrupt the site or the services it runs on.</p>
+    <h3>No guarantees</h3>
+    <p>Cutout is provided as is. Cutouts can miss fine details like hair or fur, and compressing or converting can lower image quality. Keep your originals. The site may be slow, change, or go offline without notice.</p>
+    <h3>Liability</h3>
+    <p>To the extent the law allows, I'm not responsible for any loss or damage that comes from using Cutout.</p>
+    <h3>Donations</h3>
+    <p>Donations go through Ko-fi, are voluntary, and unlock nothing. Ko-fi handles payments and any refund questions under its own terms.</p>
+    <h3>Third-party software</h3>
+    <p>Background removal uses the open-source imgly model, which has its own license.</p>
+    <h3>Changes and contact</h3>
+    <p>I may update these terms or end the service at any time. Using Cutout after an update means you accept it. Questions go to shridink224@gmail.com.</p>
+    <button class="btn btn-ghost dlg-close">Close</button>
+  </div>
+</dialog>
 
 <script type="module" src="/src/main.js"></script>
 </body>
